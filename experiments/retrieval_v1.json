@@ -1,0 +1,24 @@
+{
+  "name": "retrieval_v1",
+  "description": "Baseline: heading-aware ~400-token chunks with 50-token overlap, bge-small-en-v1.5, cosine search in numpy.",
+  "chunking": {
+    "tokenizer": "cl100k_base",
+    "chunk_size": 400,
+    "overlap": 50
+  },
+  "embedding": {
+    "model": "BAAI/bge-small-en-v1.5",
+    "query_instruction": "Represent this sentence for searching relevant passages: ",
+    "normalize": true,
+    "embed_with_header": true,
+    "batch_size": 32
+  },
+  "k_values": [1, 3, 5, 10],
+  "paths": {
+    "processed_docs": "data/processed/docs",
+    "chunks": "data/processed/chunks.jsonl",
+    "embeddings_cache": "data/processed/embeddings_retrieval_v1.npz",
+    "questions": "data/questions/pilot_v1.jsonl",
+    "results": "results/retrieval_eval.jsonl"
+  }
+}

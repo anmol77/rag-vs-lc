@@ -15,7 +15,11 @@ Compares retrieval-augmented generation (RAG) with long-context (LC) prompting o
 
 ## Layout
 - `data/raw/httpx/` is the HTTPX clone (git-ignored). The tag and commit are recorded in `docs/corpus_inventory.md`.
-- `src/corpus.py` loads and cleans the 21 included docs; use it for both RAG and LC. The full cleaned corpus is about 27.9k Qwen tokens.
+- `src/preprocess.py` holds the cleaning rules, used by RAG and LC alike, and writes `data/processed/docs/`. The corpus file list comes from the "Files included" table in `docs/corpus_inventory.md`.
+- `src/corpus.py` loads the cleaned corpus for long-context prompts. The full corpus is about 27.9k Qwen tokens.
+- **Retrieval pipeline:** `src/chunk.py` writes `data/processed/chunks.jsonl`, then `src/retriever.py` provides `retrieve(question, k)`, then `src/eval_retrieval.py` writes `results/retrieval_eval.jsonl`.
+  - All retrieval settings (chunk size, overlap, embedding model, k values) live in `experiments/retrieval_v1.json`. For a new experiment, copy it to a new version rather than changing code.
+  - Embeddings come from `BAAI/bge-small-en-v1.5`, run locally through sentence-transformers. The vectors are cached in `data/processed/*.npz` (git-ignored).
 - `src/corpus_stats.py` gives word and token counts per file. Its `EXCLUDED` set defines which files are in the corpus.
 - `data/questions/pilot_v1.jsonl` holds 40 questions. Evidence entries are `{file, quote}` objects. Check the file with `src/validate_questions.py`.
 - `src/lc_feasibility.py` runs the long-context smoke test and appends results to `results/feasibility.jsonl`.
