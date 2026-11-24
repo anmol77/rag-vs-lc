@@ -18,7 +18,9 @@ Compares retrieval-augmented generation (RAG) with long-context (LC) prompting o
 - `src/preprocess.py` holds the cleaning rules, used by RAG and LC alike, and writes `data/processed/docs/`. The corpus file list comes from the "Files included" table in `docs/corpus_inventory.md`.
 - `src/corpus.py` loads the cleaned corpus for long-context prompts. The full corpus is about 27.9k Qwen tokens.
 - **Retrieval pipeline:** `src/chunk.py` writes `data/processed/chunks.jsonl`, then `src/retriever.py` provides `retrieve(question, k)`, then `src/eval_retrieval.py` writes `results/retrieval_eval.jsonl`.
-  - All retrieval settings (chunk size, overlap, embedding model, k values) live in `experiments/retrieval_v1.json`. For a new experiment, copy it to a new version rather than changing code.
+  - All retrieval settings (chunk size, overlap, section merging, embedding model, k values) live in `experiments/retrieval_v*.json`. For a new experiment, copy a config to a new version rather than changing code.
+  - **Default:** `retrieval_v2`, which merges short sections and gives 109 chunks. `retrieval_v1`, with 177 chunks, is kept as a baseline. Each config writes to its own chunk, cache and result paths.
+- **`docs/research_log.md`:** the running log of decisions and results. Add a dated entry after each step.
   - Embeddings come from `BAAI/bge-small-en-v1.5`, run locally through sentence-transformers. The vectors are cached in `data/processed/*.npz` (git-ignored).
 - `src/corpus_stats.py` gives word and token counts per file. Its `EXCLUDED` set defines which files are in the corpus.
 - `data/questions/pilot_v1.jsonl` holds 40 questions. Evidence entries are `{file, quote}` objects. Check the file with `src/validate_questions.py`.

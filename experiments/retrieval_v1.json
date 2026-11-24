@@ -4,7 +4,8 @@
   "chunking": {
     "tokenizer": "cl100k_base",
     "chunk_size": 400,
-    "overlap": 50
+    "overlap": 50,
+    "merge_sections": false
   },
   "embedding": {
     "model": "BAAI/bge-small-en-v1.5",
@@ -13,7 +14,12 @@
     "embed_with_header": true,
     "batch_size": 32
   },
-  "k_values": [1, 3, 5, 10],
+  "k_values": [
+    1,
+    3,
+    5,
+    10
+  ],
   "paths": {
     "processed_docs": "data/processed/docs",
     "chunks": "data/processed/chunks.jsonl",

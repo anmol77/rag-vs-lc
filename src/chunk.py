@@ -5,6 +5,8 @@ Usage:
 
 1. Each document is split into sections at Markdown headings. `#` lines
    inside ``` code fences are not headings and are ignored.
+   If the config sets `merge_sections`, consecutive short sections in the
+   same file are joined while they fit in `chunk_size`.
 2. Each section is packed line by line into chunks of at most `chunk_size`
    tokens (config tokenizer, cl100k_base). Each new chunk starts with up to
    `overlap` tokens of trailing lines from the previous chunk. Cuts happen
@@ -109,12 +111,38 @@ def pack_lines(lines: list[str], enc, chunk_size: int, overlap: int) -> list[str
     return [c.strip("\n") for c in chunks if c.strip()]
 
 
-def chunk_corpus(docs_dir: Path, enc, chunk_size: int, overlap: int) -> list[dict]:
+def merge_sections(sections: list[tuple[str, list[str]]], enc, chunk_size: int) -> list[tuple[str, list[str]]]:
+    """Greedily join consecutive short sections of one file while the total fits in chunk_size.
+
+    Heading lines stay inside the text, so merged chunks still show each topic's
+    heading. The merged chunk's `heading` is the path of its first section.
+    Sections longer than chunk_size are left alone; pack_lines splits them later.
+    """
+    merged: list[tuple[str, list[str]]] = []
+    cur_heading, cur_lines, cur_tokens = None, [], 0
+    for heading, lines in sections:
+        n = len(enc.encode("\n".join(lines)))
+        if cur_lines and cur_tokens + n <= chunk_size:
+            cur_lines = cur_lines + [""] + lines
+            cur_tokens += n
+            continue
+        if cur_lines:
+            merged.append((cur_heading, cur_lines))
+        cur_heading, cur_lines, cur_tokens = heading, list(lines), n
+    if cur_lines:
+        merged.append((cur_heading, cur_lines))
+    return merged
+
+
+def chunk_corpus(docs_dir: Path, enc, chunk_size: int, overlap: int, merge: bool = False) -> list[dict]:
     out = []
     for path in sorted(docs_dir.rglob("*.md"), key=lambda p: p.relative_to(docs_dir).as_posix().lower()):
         rel = path.relative_to(docs_dir).as_posix()
         idx = 0
-        for heading, lines in split_sections(path.read_text(encoding="utf-8")):
+        sections = split_sections(path.read_text(encoding="utf-8"))
+        if merge:
+            sections = merge_sections(sections, enc, chunk_size)
+        for heading, lines in sections:
             for text in pack_lines(lines, enc, chunk_size, overlap):
                 out.append({
                     "chunk_id": f"{rel}#{idx:03d}",
@@ -138,7 +166,7 @@ def main() -> None:
         raise SystemExit(f"{docs_dir} not found; run src/preprocess.py first")
 
     enc = tiktoken.get_encoding(ch["tokenizer"])
-    chunks = chunk_corpus(docs_dir, enc, ch["chunk_size"], ch["overlap"])
+    chunks = chunk_corpus(docs_dir, enc, ch["chunk_size"], ch["overlap"], ch.get("merge_sections", False))
 
     out = cfg["paths"]["chunks"]
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -147,7 +175,8 @@ def main() -> None:
             f.write(json.dumps(c, ensure_ascii=False) + "\n")
 
     sizes = [c["n_tokens"] for c in chunks]
-    print(f"Config: {cfg['name']} (chunk_size={ch['chunk_size']}, overlap={ch['overlap']}, {ch['tokenizer']})")
+    print(f"Config: {cfg['name']} (chunk_size={ch['chunk_size']}, overlap={ch['overlap']}, "
+          f"merge_sections={ch.get('merge_sections', False)}, {ch['tokenizer']})")
     print(f"Wrote {len(chunks)} chunks -> {out.relative_to(ROOT)}")
     print(f"Tokens per chunk: min {min(sizes)}, median {int(statistics.median(sizes))}, "
           f"mean {statistics.mean(sizes):.0f}, max {max(sizes)}")
