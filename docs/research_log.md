@@ -75,3 +75,71 @@ Running notes on decisions, results and open questions. Newest entries go at the
 2. **Leftover image caption.** The `<figcaption>` text in `advanced/proxies.md` survives cleaning as an indented caption line. Drop figcaption text when its image is dropped.
 3. **Misleading headings in v2.** A merged chunk's `heading` is its first section's path, e.g. "Troubleshooting" for a chunk about a specific proxy error. Consider listing every heading inside the chunk.
 4. **Exact names.** Questions that name specific identifiers (env vars, class names) may benefit from hybrid or keyword retrieval.
+
+---
+
+## 2026-11-25: Step 7, answer pipeline + smoke test
+
+### Setup
+- **Runner:** `src/run_experiment.py <run>` reads `experiments/<run>.json` and appends one row per (question, strategy) to `results/<run>.jsonl`.
+  - **Strategies:** `closed_book`, `long_context` (the full cleaned corpus, about 27.8k Qwen tokens), `rag_k3` and `rag_k5` (retrieval_v2 chunks, best first).
+  - **Resumable:** rows that already succeeded are skipped and rows that errored are retried. `summarize.py` uses the latest row for each key.
+- **Model:** `qwen3:4b-instruct-2507-q4_K_M`, with `num_ctx=32768`, `temperature=0`, `seed=42`, `think=false` and `num_predict=1024`. Why this model:
+  - It was trained for a 262k context, against 40k for the original `qwen3:8b`, so our 28k prompt is well within its range.
+  - On the Step 5 test question it stayed closer to the docs. The 8B added a `keepalive_expiry=30` example that isn't in the docs.
+  - It's faster.
+  - Caveat: this rests on a single question (n=1).
+- **Prompt:** documents first, then *"Answer using only the documentation above. If it isn't there, say 'I don't know'."*, then the question. `closed_book` uses *"Answer the question below. If you don't know, say 'I don't know'."* with no documents.
+- **Smoke set** (`experiments/smoke.json`): q01 and q13 (factual), q18 (multi_doc), q28 (reasoning), q37 (global).
+
+### Finding: Ollama prompt caching invalidates latency numbers
+- **What happens:** Ollama keeps the processed prompt (KV cache) and reuses any shared prefix, but `prompt_eval_count` still reports the full prompt size.
+- **Measured:** the same 27,822-token long-context prompt took 234 s cold and **0.09 s** when repeated.
+- **Ordering didn't help:** running question by question (so long-context calls never come back to back) didn't stop it. In the first smoke attempt, long-context calls after the first took 38–211 s instead of about 300 s. rag_k5 also reused the cached work for rag_k3's chunks, which are its first 3 chunks.
+- **Fix:**
+  - `cold_start: true` unloads the model before every call. Reloading takes about 2–3 s, recorded separately as `load_s`.
+  - Rows now store Ollama's `load_s`, `prompt_eval_s` and `eval_s`, plus `compute_latency_s` (retrieval + prompt reading + generation).
+  - `possible_cache_hit` flags any prompt read faster than 1000 tok/s. Measured speeds were 119–333 tok/s cold and about 1800 tok/s or more warm.
+- **The cache-affected first attempt was thrown away.** The committed `results/smoke.jsonl` is from the cold-start rerun: no cache flags, no errors.
+- **Implication:** a long-context deployment with a static corpus could cache the doc prefix and answer in seconds. That's a real advantage of long context, but it would need its own warm-cache experiment, measured separately.
+
+### Smoke results (cold start, 5 questions)
+
+| Strategy | Avg input tokens | Avg output tokens | Avg compute time | Errors |
+|---|---:|---:|---:|---:|
+| closed_book | 70 | 227 | 18.7 s | 0 |
+| long_context | 27,841 | 355 | 580 s | 0 |
+| rag_k3 | 884 | 101 | 11.9 s | 0 |
+| rag_k5 | 1,461 | 137 | 17.1 s | 0 |
+
+- **Speed:** RAG used about 20–30 times fewer input tokens and was about 35–50 times faster than long context.
+- **Answer quality.** This is an eyeball check only; there's no scoring yet.
+
+  | Question | closed_book | long_context | rag_k3 | rag_k5 |
+  |---|---|---|---|---|
+  | q01 | ❌ invents defaults | ✅ | ✅ | ✅ |
+  | q13 | partly right | ✅ | ✅ | ✅ |
+  | q18 | ~✅ from general knowledge | ❌ says HTTPS_PROXY isn't picked up | "I don't know" | "I don't know" |
+  | q28 | ✅ | ✅ | ✅ | ✅ |
+  | q37 | "I don't know" | ⚠️ drifts into a 24-item list, cut off at 1,024 tokens | "I don't know" | 1 of 5 facts |
+
+  - On q18, both RAG strategies said "I don't know", which is honest: retrieval missed the evidence, as the Step 6 spot-check predicted.
+- **First signs:**
+  - RAG's "I don't know" holds up when retrieval misses.
+  - Long context can go wrong on global questions, both by drifting and by errors on multi_doc.
+  - Closed-book invents specific values, which shows the questions do need the docs.
+
+### Latency is noisy on this machine
+- **Hardware:** MacBook Air M3 (Mac15,12), fanless, 16 GB RAM.
+- **During the run:** 7.6 of 9.2 GB swap was in use and only 21% of memory was free. The 4B model needs about 2.5 GB of weights plus about 4.8 GB of KV cache at a 32k context.
+- **Effect:** cold long-context prompt reading varied from 35 to 93 tok/s across the five questions (321–814 s wall time).
+- **Treat token counts as the stable cost measure** and latency as approximate.
+- **For timing runs:**
+  - Close other apps.
+  - Consider `OLLAMA_FLASH_ATTENTION=1 OLLAMA_KV_CACHE_TYPE=q8_0`. This halves the KV cache memory but changes the numerics slightly.
+  - Consider computing all retrievals first and unloading the embedding model before the LLM calls.
+
+### Next
+- **Full run:** all 40 questions × 4 strategies. Estimated at about 7 hours, so overnight; it can resume if interrupted.
+- **Answer scoring:** for example, an LLM judge plus a check against the reference answers.
+- **Watch:** answers cut off at `num_predict` on global questions with long context.

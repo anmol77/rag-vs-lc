@@ -12,6 +12,11 @@ Compares retrieval-augmented generation (RAG) with long-context (LC) prompting o
   - `temperature=0`.
   - `think=False` (Qwen3 thinking mode off). Check outputs for a stray `</think>`: thinking-only builds ignore `think=False`.
 - Use `keep_alive=0` between models so two models never share the 16 GB of RAM.
+- **Prompt caching skews latency.** Ollama reuses the cached work from any shared prompt prefix, yet still reports the full `prompt_eval_count`. A repeated 27.8k-token prompt "evaluated" in 0.09 s instead of 234 s.
+  - `run_experiment.py` therefore unloads the model before every call (`cold_start: true`).
+  - It flags possible cache hits by read speed: anything above 1000 tok/s.
+  - Compare runs with `compute_latency_s`, which leaves out model load time.
+- **Latency is noisy on this machine.** It's a fanless MacBook Air M3 with 16 GB that swaps under a 32k context. Close other apps for timing runs. Treat token counts as the stable cost measure.
 
 ## Layout
 - `data/raw/httpx/` is the HTTPX clone (git-ignored). The tag and commit are recorded in `docs/corpus_inventory.md`.
@@ -20,6 +25,11 @@ Compares retrieval-augmented generation (RAG) with long-context (LC) prompting o
 - **Retrieval pipeline:** `src/chunk.py` writes `data/processed/chunks.jsonl`, then `src/retriever.py` provides `retrieve(question, k)`, then `src/eval_retrieval.py` writes `results/retrieval_eval.jsonl`.
   - All retrieval settings (chunk size, overlap, section merging, embedding model, k values) live in `experiments/retrieval_v*.json`. For a new experiment, copy a config to a new version rather than changing code.
   - **Default:** `retrieval_v2`, which merges short sections and gives 109 chunks. `retrieval_v1`, with 177 chunks, is kept as a baseline. Each config writes to its own chunk, cache and result paths.
+- **Answer pipeline:** `src/run_experiment.py <run>` reads `experiments/<run>.json` and appends rows to `results/<run>.jsonl`.
+  - Strategies: closed_book, long_context, rag_kN.
+  - Resumable: finished rows are skipped and errored rows are retried.
+  - `src/summarize.py --run <run>` prints the combined summary.
+  - `experiments/smoke.json` runs 5 questions.
 - **`docs/research_log.md`:** the running log of decisions and results. Add a dated entry after each step.
   - Embeddings come from `BAAI/bge-small-en-v1.5`, run locally through sentence-transformers. The vectors are cached in `data/processed/*.npz` (git-ignored).
 - `src/corpus_stats.py` gives word and token counts per file. Its `EXCLUDED` set defines which files are in the corpus.
