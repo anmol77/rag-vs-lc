@@ -201,3 +201,47 @@ Running notes on decisions, results and open questions. Newest entries go at the
 - **Strategy order:** closed_book → rag_k1/3/5/10 → long_context, so the fast strategies finish first if the overnight run is interrupted. All calls start cold, so the order doesn't affect the results.
 
 **Protocol:** `docs/protocol.md`, committed before the run. **Expected duration:** about 6–10 h, roughly 1.5 h for the non-LC strategies and 4.5–9 h for 40 long-context calls.
+
+---
+
+## 2026-11-30: Step 9, full_v1 run and judging
+
+**Run:** `results/full_v1.jsonl` has 240 rows (40 questions × 6 strategies). Validity checks: 0 errors, 0 cache hits, 0 token-count mismatches, 0 cut-offs and no truncation risk. Long-context calls took about 6.4 min each when cold (prompt reading at about 79 tok/s).
+
+**Scoring tools**
+- `src/judge.py`: `qwen3:8b` grades each answer (`think=false`, temperature 0). Output is forced into JSON with `reason` written before `label`. The judge sees only the question, the reference and the answer, never the strategy or the docs. It uses the protocol's rubric, with "abstained" standing for the protocol's "idk".
+- `src/manual_sample.py`: exports `results/manual_review.csv` with 40 answers (seed 42, 6–7 per strategy, 26 different questions). The strategy and judge label are hidden; the key is in `manual_review_key.csv`.
+- `src/analyze.py`: agreement with the judge, accuracy tables, contamination list and `results/accuracy_vs_tokens.png`.
+
+**Judge results (provisional: the human audit is still pending)**
+
+| strategy | accuracy | C/P/I/A | avg in tok | avg compute s |
+|---|---|---|---|---|
+| closed_book | 0.375 | 5/20/9/6 | 79 | 15.3 |
+| rag_k1 | 0.550 | 17/10/5/8 | 400 | 12.8 |
+| rag_k3 | 0.750 | 25/10/2/3 | 972 | 17.6 |
+| rag_k5 | 0.787 | 29/5/5/1 | 1,562 | 22.2 |
+| rag_k10 | 0.850 | 30/8/1/1 | 3,035 | 34.8 |
+| long_context | 0.850 | 30/8/2/0 | 27,850 | 384.0 |
+
+Accuracy by type (factual / multi_doc / reasoning / global):
+- LC: 0.97 / 0.85 / 0.75 / 0.71
+- rag_k10: 0.97 / 0.95 / 0.81 / 0.50
+- rag_k5: 1.00 / 0.75 / 0.88 / 0.29
+- rag_k3: 0.93 / 0.80 / 0.75 / 0.29
+- rag_k1: 0.77 / 0.30 / 0.69 / 0.29
+- closed_book: 0.20 / 0.60 / 0.50 / 0.29
+
+**Hypotheses (judge scores, not yet audited)**
+- **H1: supported for k=3 and k=5.** On factual questions, rag_k3 scored 0.93 vs LC's 0.97 with 28× fewer tokens. rag_k10 uses only 9.3× fewer tokens, short of the 10× bar.
+- **H2: supported for global, not for multi_doc.** LC led on global (0.71 vs at most 0.50). On multi_doc, rag_k10 (0.95) beat LC (0.85), a difference of one question.
+- **H3: mostly supported.** k1 is clearly worst, but accuracy was still rising from k5 to k10 (0.79 to 0.85).
+- **H4: supported.** closed_book was lowest at 0.375.
+
+**Observations**
+- **Possible contamination:** closed_book was fully correct on q19, q22, q23, q26 and q29 (HTTP/2, Client vs Session, timeouts, client merging).
+- **Lenient judge?** closed_book got 20 partials, which suggests the judge may be lenient on partial credit. The audit will show.
+- **One chunk can hurt:** on multi_doc, closed_book (0.60) beat rag_k1 (0.30). A single chunk appears to override what the model already knows.
+- **Small samples:** global n=7, so one question moves that type by 14 points.
+
+**Next:** hand-grade `results/manual_review.csv`, then re-run `src/analyze.py full_v1` to check agreement against the protocol's 75% threshold.

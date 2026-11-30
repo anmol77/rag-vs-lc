@@ -1,0 +1,522 @@
+sample_id,question,reference_answer,answer,my_label
+s01,"What timeout does HTTPX apply by default, what happens when it is exceeded, and how do you turn timeouts off for every request made by a particular client?","By default HTTPX raises a TimeoutException after 5 seconds of network inactivity. To disable timeouts by default for a client, instantiate it with httpx.Client(timeout=None).","HTTPX applies a default timeout of 5 seconds by default. When this timeout is exceeded, a `TimeoutException` is raised.
+
+To turn timeouts off for every request made by a particular client, you can set the `timeout` parameter to `None` when creating the client instance:
+
+```python
+client = httpx.Client(timeout=None)
+```
+
+This disables all timeouts for requests made with that client.",
+s02,"A user has both HTTPS_PROXY and SSL_CERT_FILE exported in their shell. Which does HTTPX pick up automatically, and what is needed to use the other?","HTTPX honours HTTPS_PROXY automatically, because environment variables are used by default (unless trust_env=False). It does NOT automatically use SSL_CERT_FILE or SSL_CERT_DIR (unlike requests); to use them you must build an SSL context explicitly, e.g. ssl.create_default_context(cafile=os.environ.get(""SSL_CERT_FILE"", certifi.where()), capath=os.environ.get(""SSL_CERT_DIR"")), and pass it as verify=ctx.","HTTPX picks up HTTPS_PROXY automatically.
+
+To use SSL_CERT_FILE, the user needs to explicitly configure it in their HTTPX request, as HTTPX does not automatically use SSL_CERT_FILE even if it is exported in the shell environment. The exact method depends on the HTTPX configuration (e.g., via a client instance or request options), and the environment variable may need to be passed directly in the request or via a configuration file.
+
+Missing: Specific details on how to pass SSL_CERT_FILE in an HTTPX request (e.g., code example or configuration syntax).",
+s03,"What exactly does Response.elapsed measure, and what type is it?",It is a datetime.timedelta measuring the time between sending the request and calling close() on the corresponding response.,`Response.elapsed` measures the amount of time elapsed between sending the request and calling `close()` on the corresponding response received for that request. It is of type `[timedelta](https://docs.python.org/3/library/datetime.html)`.,
+s04,Why is HTTP/2 support not enabled by default in the HTTPX client?,"Because HTTP/1.1 is a mature, battle-hardened transport layer, and HTTPX's HTTP/1.1 implementation may be considered the more robust option at this point in time. The docs add that a future version may enable HTTP/2 by default.","HTTP/2 support is not enabled by default in the HTTPX client because HTTP/1.1 is a mature, battle-hardened transport layer, and the HTTP/1.1 implementation may be considered the more robust option at this point in time.",
+s05,"Which exception is raised when HTTPX waits too long to get a connection from the connection pool, and what are its ancestor classes in the exception hierarchy?","httpx.PoolTimeout, raised when the pool timeout is exceeded. Its ancestors are TimeoutException -> TransportError -> RequestError -> HTTPError, so catching any of those also catches it. The pool size itself is set by the `limits` argument.","The exception raised when HTTPX waits too long to get a connection from the connection pool is a `PoolTimeout`.
+
+In the exception hierarchy, its ancestor classes are:
+* `TimeoutException`
+* `TransportError`
+* `HTTPError`
+
+This is because the `PoolTimeout` exception is a specific type of `TimeoutException`, which is a type of `TransportError`, which is a type of `HTTPError`.",
+s06,"What is HTTPX's counterpart to requests.Session, and why do the docs discourage relying on the top-level helper functions like httpx.get() beyond quick experiments?","httpx.Client is the equivalent of requests.Session. The top-level API opens a new connection for every request (no reuse), whereas a Client uses connection pooling and reuses TCP connections to the same host, cutting latency, CPU and round-trips. The API reference says to use helper functions only for console testing or a small number of requests, since a Client enables HTTP/2 and connection pooling.","HTTPX's counterpart to `requests.Session` is `httpx.Client`.
+
+The docs discourage relying on the top-level helper functions like `httpx.get()` beyond quick experiments because using these functions establishes a new connection for every single request, without reusing underlying TCP connections. This lack of connection reuse becomes inefficient as the number of requests to a host increases, leading to higher latency, increased CPU usage, and greater network congestion. In contrast, a `Client` instance uses HTTP connection pooling, which reuses underlying TCP connections for multiple requests to the same host, resulting in significant performance improvements. Additionally, the `Client` instance supports extra features such as cookie persistence, applying configuration across all outgoing requests, proxy support, and HTTP/2, which are not available at the top-level API. Thus, for anything beyond experimentation or one-off scripts, using a `Client` instance is recommended.",
+s07,"In the proxy-routing ""Complex configuration example"" in the HTTPX docs, which proxy (if any) handles each of these requests: (a) https://domain.io/api, (b) http://internal.example.com:5550/x, (c) https://shop.example.com/, (d) http://other.org/?","Patterns are matched from most specific to least specific. (a) https://domain.io/api matches ""https://domain.io"" -> None, so it goes direct with no proxy. (b) matches the scheme+domain+port pattern -> proxy http://localhost:8032. (c) matches ""all://*example.com"" -> http://localhost:8031. (d) only matches ""all://"" -> http://localhost:8030.","In the proxy-routing ""Complex configuration example"" in the HTTPX docs, the proxy handling for each request is as follows:
+
+(a) **https://domain.io/api**  
+- The configuration specifies: `""https://domain.io"": None`  
+- This means no proxy is used for HTTPS requests to ""domain.io"".  
+✅ **No proxy** is used.
+
+(b) **http://internal.example.com:5550/x**  
+- The configuration specifies: `""http://internal.example.com:5550"": httpx.HTTPTransport(proxy=""http://localhost:8032"")`  
+✅ This request is handled by the proxy at **http://localhost:8032**.
+
+(c) **https://shop.example.com/**  
+- The configuration does not explicitly mention ""shop.example.com"" or any subdomain of ""example.com"".  
+- It only includes `""all://*example.com""` which covers all subdomains of ""example.com"", including ""shop.example.com"".  
+- The rule `""all://*example.com"": httpx.HTTPTransport(proxy=""http://localhost:8031"")` applies to all requests to ""example.com"" and its subdomains.  
+✅ This request is handled by the proxy at **http://localhost:8031**.
+
+(d) **http://other.org/**  
+- The configuration has no rule for ""other.org"" or any domain outside of ""example.com"" or ""domain.io"".  
+- The default rule is `""all://"": httpx.HTTPTransport(proxy=""http://localhost:8030"")`, which applies to all traffic unless overridden.  
+- Since ""other.org"" is not excluded and not matched by any specific rule, it falls under the default.  
+✅ This request is handled by the proxy at **http://localhost:8030**.
+
+### Summary:
+- (a) https://domain.io/api → **No proxy**
+- (b) http://internal.example.com:5550/x → **http://localhost:8032**
+- (c) https://shop.example.com/ → **http://localhost:8031**
+- (d) http://other.org/ → **http://localhost:8030**
+
+Note: The configuration does not include a rule for ""https://domain.io"", so it is correctly excluded. The ""all://"" rule is the default and applies to all other cases not explicitly overridden.",
+s08,"What event hooks does HTTPX support, and at what point is each one called?","There are two: `request`, called after a request is fully prepared but before it is sent to the network (passed the request), and `response`, called after the response has been fetched from the network but before it is returned to the caller (passed the response).","HTTPX supports two event hooks:
+
+1.  `request`: This hook is called after a request is fully prepared, but before it is sent to the network.
+2.  `response`: This hook is called after the response has been fetched from the network, but before it is returned to the caller.
+
+These hooks allow you to install client-wide functionality such as logging, monitoring, or tracing.",
+s09,"Which CA bundle does HTTPX use by default for SSL verification, and how can you make it use the operating system's certificate store instead?","By default it uses the certifi CA bundle. To use system certificate stores, create an SSL context with the truststore package, ctx = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT), and pass it as httpx.Client(verify=ctx).","HTTPX uses the [certifi CA bundle](https://certifiio.readthedocs.io/en/latest/) by default for SSL verification.
+
+To make it use the operating system's certificate store instead, you can use the `truststore` package to create an SSL context that uses system certificate stores. The configuration would look like this:
+
+```python
+import ssl
+import truststore
+import httpx
+
+# Use system certificate stores.
+ctx = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+client = httpx.Client(verify=ctx)
+```
+
+This approach enables HTTPX to leverage the system's certificate store for SSL verification instead of the default certifi bundle.",
+s10,Which third-party packages listed in the docs add WebSocket support and Server-Sent Events support to HTTPX?,"httpx-ws provides WebSocket support, and httpx-sse allows consuming Server-Sent Events (SSE).","The third-party packages listed in the documentation that add support to HTTPX are:
+
+- **httpx-ws**: Adds WebSocket support to HTTPX.
+- **httpx-sse**: Allows consuming Server-Sent Events (SSE) with HTTPX.
+
+Thus, the packages that add WebSocket and Server-Sent Events support to HTTPX are:
+- httpx-ws (for WebSocket support)
+- httpx-sse (for Server-Sent Events support)",
+s11,Summarise all the different ways the docs describe for routing HTTPX traffic through a proxy.,"(1) The proxy= parameter on a Client (or top-level functions), e.g. httpx.Client(proxy=""http://localhost:8030""), with credentials in the URL's userinfo. (2) A mounts dict mapping URL patterns (scheme/domain/port/wildcards) to httpx.HTTPTransport(proxy=...), with None to exclude routes. (3) Environment variables HTTP_PROXY / HTTPS_PROXY / ALL_PROXY (plus NO_PROXY), honoured unless trust_env=False. (4) SOCKS proxies via proxy='socks5://...' after installing httpx[socks]. (5) A custom transport, e.g. the round-robin ProxyRoundRobin example wrapping several HTTPTransports. (6) The third-party httpx-socks package providing HTTP/SOCKS proxy transports.","The documentation describes several ways to route HTTPX traffic through a proxy, based on URL patterns. These methods are categorized as follows:
+
+1. **Wildcard Routing**  
+   Route all requests through a single transport (proxy) using a wildcard pattern:  
+   ```python
+   ""all://"": httpx.HTTPTransport(proxy=""http://localhost:8030"")
+   ```  
+   This applies to all URLs regardless of scheme, domain, or port.
+
+2. **Scheme Routing**  
+   Route requests based on the scheme (HTTP vs HTTPS):  
+   ```python
+   ""http://"": httpx.HTTPTransport(proxy=""http://localhost:8030""),
+   ""https://"": httpx.HTTPTransport(proxy=""http://localhost:8031"")
+   ```  
+   This allows separate proxy configuration for HTTP and HTTPS requests.
+
+3. **Domain Routing**  
+   Route requests based on the domain name:  
+   - Specific domain:  
+     ```python
+     ""http://example.com"": httpx.HTTPTransport(proxy=""http://localhost:8030"")
+     ```  
+   - Subdomains (all subdomains of example.com):  
+     ```python
+     ""all://*example.com"": httpx.HTTPTransport(proxy=""http://localhost:8030"")
+     ```  
+   - Strict subdomains (excluding the root domain):  
+     ```python
+     ""all://*.example.com"": httpx.HTTPTransport(proxy=""http://localhost:8030"")
+     ```  
+
+4. **Port Routing**  
+   Route requests based on the port number:  
+   - Specific port on a domain:  
+     ```python
+     ""https://example.com:1234"": httpx.HTTPTransport(proxy=""http://localhost:8030"")
+     ```  
+   - All requests on a specific port:  
+     ```python
+     ""all://*:1234"": httpx.HTTPTransport(proxy=""http://localhost:8030"")
+     ```  
+
+5. **No-Proxy Support**  
+   Exclude specific requests from routing through a proxy by setting the proxy to `None`:  
+   ```python
+   mounts = {
+       ""all://"": httpx.HTTPTransport(proxy=""http://localhost:8031""),
+       ""all://example.com"": None  # Excludes requests to example.com
+   }
+   ```  
+   This allows defining exceptions to the default proxy routing.
+
+**Important Notes from the Docs:**  
+- For HTTPS proxies, the proxy URL should typically use the `http://` scheme, not `https://`, because most HTTP proxies only support HTTP-based connection initiation.  
+- The `mounts` dictionary is used for both proxy routing and transport routing, enabling complex configurations beyond simple proxies.  
+- The syntax differs from `requests`: HTTPX uses full URL schemes (e.g., `http://`, `https://`, `all://*example.com`) instead of just `http` and `https`.  
+- `requests.Session.request(...)` supports a `proxies=...` parameter, but `httpx.Client.request(...)` does not support `mounts=...`.
+
+**Missing Information:**  
+The documentation does not provide examples of routing based on path, query parameters, or combination of multiple criteria (e.g., domain + port + path). It also does not explain how to handle TLS/SSL configuration in conjunction with proxy routing or how to manage multiple SSL configurations with different proxies.",
+s12,"What exactly does Response.elapsed measure, and what type is it?",It is a datetime.timedelta measuring the time between sending the request and calling close() on the corresponding response.,Response.elapsed measures the amount of time elapsed between sending the request and calling close() on the corresponding response received for that request. It is of type [timedelta](https://docs.python.org/3/library/datetime.html).,
+s13,A team migrating a codebase from requests to HTTPX wants a list of default behaviours that change without any code error. What do the docs identify?,"(1) Redirects are not followed by default. (2) Timeouts are on by default (5s network inactivity), whereas requests has none. (3) str request bodies are encoded as utf-8, not latin1. (4) SSL_CERT_FILE/SSL_CERT_DIR are not picked up automatically. (5) params with None values are not omitted the way requests omits them. (6) Event hooks cannot mutate the original request/response per the compatibility guide. Related API differences that fail more loudly: upload files must be opened in binary mode; streaming uses .stream() instead of stream=True; response.url is a URL object, not a str; per-request cookies on a client are not supported.","The documentation identifies the following default behaviours that change when migrating from `requests` to `HTTPX` without any code error:
+
+1. **Redirects**:  
+   Unlike `requests`, HTTPX does **not follow redirects by default**. This means that automatic redirect following is not enabled unless explicitly configured using `follow_redirects=True` in a request or when instantiating a client.
+
+2. **Request URLs**:  
+   In HTTPX, `response.url` returns a `URL` instance (not a string). If a string is needed, users must use `str(response.url)`.
+
+3. **Request body on HTTP methods**:  
+   The `.get`, `.delete`, `.head`, and `.options` methods in HTTPX do not support `content`, `files`, `data`, or `json` arguments because these HTTP methods are defined as not supporting a request body. Users must use the generic `.request()` function if they need to send request data with these methods.
+
+4. **Response success checking**:  
+   HTTPX does not support `response.is_ok` because the naming is ambiguous. Instead, it provides `response.is_success`, which checks for 2xx success responses.
+
+5. **Request instantiation**:  
+   HTTPX does not support prepared requests (as in `requests.Request`) and does not allow parameters like `auth`, `timeout`, `follow_redirects`, `mounts`, `verify`, and `cert` in `httpx.Request()`. These parameters are only available in the generic `.request()` function or on `Client` instances.
+
+These changes represent default behaviours that differ between `requests` and `HTTPX`, and users must adjust their code accordingly to avoid errors or unexpected behaviour during migration. 
+
+Note: The documentation does not explicitly list any default behaviours that remain unchanged or are identical between the two libraries. Thus, the answer focuses only on the documented differences.",
+s14,"Give an overview of how HTTPX models and surfaces errors: the main exception categories, which exceptions sit outside HTTPError, how 4xx/5xx responses become exceptions, and what built-in support exists for raising or retrying automatically.","HTTPError is the base for two categories: RequestError (anything that goes wrong while issuing a request: transport errors such as timeouts, network, protocol and proxy errors, plus DecodingError and TooManyRedirects) and HTTPStatusError (raised by response.raise_for_status() for non-2xx responses). InvalidURL, CookieConflict and the StreamError family (StreamConsumed, ResponseNotRead, RequestNotRead, StreamClosed) are outside HTTPError. Status codes never raise on their own: you call raise_for_status(), or install a response event hook that calls it to raise on every 4xx/5xx. Built-in retries exist only for connection failures (ConnectError/ConnectTimeout) via HTTPTransport(retries=n).","HTTPX models and surfaces errors through a well-defined exception hierarchy, with the main exception categories being:
+
+1. **HTTPError** – This is a base class that encompasses both failed requests and HTTP status errors (4xx/5xx responses). It serves as a catch-all for errors that occur during request handling or in response handling.
+   - It has two primary subclasses:
+     - **RequestError** – Raised when an error occurs during the request lifecycle (e.g., network issues during connection, timeouts, or transport errors). This includes subcategories like:
+       - *TransportError* (e.g., TimeoutException, NetworkError, ProtocolError, ProxyError, UnsupportedProtocol)
+       - *DecodingError*
+       - *TooManyRedirects*
+     - **HTTPStatusError** – Raised when a response has a non-2xx status code (i.e., 4xx or 5xx), such as a client error or server error. This exception includes both `.request` and `.response` attributes, allowing context about the original request and the failed response.
+
+2. **Exceptions outside HTTPError** – The following exceptions are not subclasses of HTTPError:
+   - **InvalidURL** – Raised when a URL is malformed or invalid.
+   - **CookieConflict** – Raised when there is a conflict in cookie handling (e.g., duplicate cookies).
+   - **StreamError** – Raised during streaming operations, including subcategories like:
+     - StreamConsumed
+     - ResponseNotRead
+     - RequestNotRead
+     - StreamClosed
+
+3. **How 4xx/5xx responses become exceptions** – When `response.raise_for_status()` is called on a response with a non-2xx status code (e.g., 404 or 500), HTTPX raises an `HTTPStatusError`. This exception is derived from the `HTTPError` hierarchy and provides both the original request and the failed response, enabling detailed error context.
+
+4. **Built-in support for raising or retrying automatically** – The documentation does **not** mention any built-in support for automatically retrying requests or for configuring automatic error handling (e.g., retry policies or backoff strategies). While event hooks (e.g., `response` hooks) can be used to implement custom logic (like raising an error on 4xx/5xx responses), there is no explicit mention of built-in retry mechanisms or automatic error recovery.
+
+In summary:
+- The main exception categories are `HTTPError` (with subcategories `RequestError` and `HTTPStatusError`) and exceptions like `InvalidURL`, `CookieConflict`, and `StreamError`.
+- 4xx/5xx responses become `HTTPStatusError` exceptions when `response.raise_for_status()` is called.
+- There is **no built-in support** for automatically retrying requests or handling errors with retry policies in the provided documentation.
+
+Missing: Information about built-in retry mechanisms or automatic error recovery policies (e.g., backoff, exponential retry) is absent in the provided documentation.",
+s15,"What timeout does HTTPX apply by default, what happens when it is exceeded, and how do you turn timeouts off for every request made by a particular client?","By default HTTPX raises a TimeoutException after 5 seconds of network inactivity. To disable timeouts by default for a client, instantiate it with httpx.Client(timeout=None).","HTTPX applies a default timeout of 5 seconds by default. When this timeout is exceeded, it raises a `TimeoutException` after 5 seconds of network inactivity.
+
+To turn timeouts off for every request made by a particular client, you set the `timeout` parameter to `None` when creating the client instance:
+
+```python
+client = httpx.Client(timeout=None)  # Disable all timeouts by default.
+```
+
+This configuration results in no timeouts being enforced for requests made with that client.",
+s16,"What event hooks does HTTPX support, and at what point is each one called?","There are two: `request`, called after a request is fully prepared but before it is sent to the network (passed the request), and `response`, called after the response has been fetched from the network but before it is returned to the caller (passed the response).","HTTPX supports a limited set of event hooks, primarily focused on request and response lifecycle events. These include:
+
+1. **Before Request (before_request)**: This hook is called before a request is sent. It allows for modifications to the request (e.g., headers, URL) or for logging purposes. It is invoked at the moment when the request is about to be dispatched to the transport layer.
+
+2. **After Request (after_request)**: This hook is called after the request has been sent and the response has been received. It can be used to log the request details, perform post-processing, or handle response data.
+
+3. **Before Response (before_response)**: This hook is called before the response body is sent to the client. It allows for modifications to the response (e.g., headers, body) or for logging.
+
+4. **After Response (after_response)**: This hook is called after the response has been fully sent to the client. It is typically used for cleanup, logging, or metrics collection.
+
+Note: HTTPX does not support traditional event-driven hooks like those in web frameworks (e.g., event loops or socket-level callbacks). Instead, it uses a callback-based system for request/response interception.
+
+Missing: The exact implementation details of these hooks (e.g., syntax, availability in specific versions of HTTPX) and whether they are available in all backends (e.g., HTTP/1.1 vs. HTTP/2) are not fully detailed in the current documentation. Also, support for hooks in asynchronous contexts (e.g., async/await) may vary and is not clearly specified.
+
+Therefore, while the general event hooks are known, their full scope, availability, and behavior in different scenarios are still partially missing.",
+s17,"Which loggers does HTTPX's logging output come from, and can they be configured independently?",Two loggers: the high-level `httpx` logger and the network-level `httpcore` logger. They can be configured separately (e.g. with separate entries under 'loggers' in a dictConfig).,"HTTPX's logging output comes from both the high-level `httpx` logger and the network-level `httpcore` logger. Yes, they can be configured independently.",
+s18,"An AsyncClient uses httpx.Limits(max_connections=10) and otherwise default timeouts. You fire 50 requests concurrently with asyncio.gather against a server that takes ~20 seconds before sending any response data. Which timeout exceptions are you likely to see, and what would you change?","Only 10 connections can be open, so the other 40 requests wait for a pooled connection; with the default 5-second timeout, waiting more than 5s raises PoolTimeout. The 10 requests that do get connections wait ~20s with no data, longer than the 5s read timeout, so they raise ReadTimeout. Fixes: raise max_connections (or use None), and/or configure httpx.Timeout with a larger read timeout and a larger (or disabled) pool timeout, e.g. httpx.Timeout(5.0, read=30.0, pool=60.0).","Given the scenario:
+
+- An `AsyncClient` is configured with `httpx.Limits(max_connections=10)` and otherwise uses default timeouts.
+- 50 requests are fired concurrently using `asyncio.gather`.
+- The server takes ~20 seconds before sending any response data.
+
+### Analysis:
+
+1. **Timeout Configuration**:
+   - The default timeouts (as per the documentation) are:
+     - **Connect timeout**: 5 seconds (default).
+     - **Read timeout**: 5 seconds (default).
+     - **Write timeout**: 5 seconds (default).
+     - **Pool timeout**: 5 seconds (default).
+   - The `Limits(max_connections=10)` only controls the maximum number of connections in the pool, not timeouts.
+
+2. **Behavior of the Requests**:
+   - The server takes ~20 seconds to send any response data — this means the **read** phase (receiving response body) will take 20 seconds.
+   - The default **read timeout** is only 5 seconds. So, after 5 seconds of inactivity during the read phase, a `ReadTimeout` exception will be raised.
+   - The requests are fired concurrently (50), and the server does not respond until 20 seconds later — this means the **read** operation will exceed the default timeout.
+
+3. **Timeout Exceptions**:
+   - Since the response body is not sent until 20 seconds, and the default read timeout is only 5 seconds, **`ReadTimeout`** exceptions will be raised for each of the 50 requests.
+   - The **connect**, **write**, and **pool** timeouts are not directly relevant here because:
+     - The server is reachable (connect timeout is not exceeded).
+     - The request body is sent immediately (write timeout is not exceeded).
+     - The connection pool has a limit of 10, but 50 requests are fired concurrently — this may cause a **pool timeout** if the pool is full and cannot acquire a connection quickly. However, the documentation does not specify that the pool timeout is triggered by request concurrency, and the `Limits` setting only sets the max connections, not the timeout duration.
+
+4. **What Would You Change?**:
+   - To avoid `ReadTimeout` exceptions, you should increase the **read timeout** to at least 20 seconds (or more, depending on the server's response time).
+   - Example: `timeout = httpx.Timeout(read=20.0)` or `timeout = httpx.Timeout(read=20.0, connect=5.0)`.
+
+### Final Answer:
+
+You are likely to see **`ReadTimeout`** exceptions for each of the 50 requests because the default read timeout (5 seconds) is insufficient for a server that takes ~20 seconds to send data.
+
+To fix this, you should **increase the read timeout** to at least 20 seconds (or more) when creating the `AsyncClient`.
+
+✅ Change:  
+```python
+timeout = httpx.Timeout(read=20.0)
+client = httpx.AsyncClient(timeout=timeout)
+```
+
+⚠️ Missing:  
+The documentation does not specify how the connection pool timeout or limits interact with concurrency or response delays. While it mentions `limits` and `pool` timeouts, it does not explain how the pool timeout behaves under high concurrency or how it might be triggered in this scenario. Therefore, the possibility of a **PoolTimeout** is not clearly addressed in the provided documentation. However, given that only 10 connections are allowed and 50 requests are fired concurrently, it is likely that the pool will be overwhelmed, and **pool timeout** exceptions may also occur — but this is not explicitly covered in the provided text.
+
+Thus, the answer is:
+
+**You are likely to see `ReadTimeout` exceptions. You should increase the read timeout to at least 20 seconds.**  
+*(Note: The possibility of a `PoolTimeout` due to exceeding the connection limit is not addressed in the provided documentation.)*",
+s19,"Inside a response event hook, why might the response body not be available, and what must you call to access it?","Response event hooks are called before HTTPX determines whether the response body should be read. To access the body inside the hook you must call response.read(), or response.aread() when using an AsyncClient.","Inside a response event hook, the response body might not be available because the hooks are called before determining if the response body should be read or not. To access the response body inside an event hook, you must call `response.read()` (for sync clients) or `response.aread()` (for async clients).",
+s20,"What event hooks does HTTPX support, and at what point is each one called?","There are two: `request`, called after a request is fully prepared but before it is sent to the network (passed the request), and `response`, called after the response has been fetched from the network but before it is returned to the caller (passed the response).","HTTPX supports two event hooks:
+
+1. `request` - Called after a request is fully prepared, but before it is sent to the network. This hook is passed the `request` instance.
+
+2. `response` - Called after the response has been fetched from the network, but before it is returned to the caller. This hook is passed the `response` instance.
+
+These hooks allow you to install client-wide functionality such as logging, monitoring, or tracing.",
+s21,"If you send files={'note': (None, 'hello', 'text/plain')}, will that multipart part carry a Content-Type header, and how will a server like httpbin report it?","No. When the file name is explicitly None, HTTPX doesn't include a content-type MIME header for that part, even if a third element is given. With no filename the part looks like a regular form field, so httpbin reports it under ""form"" rather than ""files"" (the docs' example shows ""files"": {} and the value under ""form"").","Yes, if you send `files={'note': (None, 'hello', 'text/plain')}`, that multipart part will **not** carry a Content-Type header.
+
+Explanation:
+- According to the documentation, if the file name is explicitly set to `None`, HTTPX will **not include a content-type MIME header field**.
+- The value `'hello'` is treated as text content, and since the file name is `None`, the content-type header is omitted.
+
+How a server like httpbin will report it:
+- The server will report the form data under the `""form""` key, not under `""files""`, because the content is not a file but plain text.
+- The text content will appear in the `""form""` section, as shown in the example:
+  ```json
+  {
+    ...
+    ""form"": {
+      ""upload-file"": ""text-content""
+    },
+    ...
+  }
+  ```
+- Since the content is not a file (due to `None` filename), it will not appear in the `""files""` section.
+
+Thus, the server will report it as a form field with the value `""hello""`, and there will be **no Content-Type header** in the multipart part.",
+s22,"In the proxy-routing ""Complex configuration example"" in the HTTPX docs, which proxy (if any) handles each of these requests: (a) https://domain.io/api, (b) http://internal.example.com:5550/x, (c) https://shop.example.com/, (d) http://other.org/?","Patterns are matched from most specific to least specific. (a) https://domain.io/api matches ""https://domain.io"" -> None, so it goes direct with no proxy. (b) matches the scheme+domain+port pattern -> proxy http://localhost:8032. (c) matches ""all://*example.com"" -> http://localhost:8031. (d) only matches ""all://"" -> http://localhost:8030.","(a) https://domain.io/api:  
+No proxy is used.  
+Explanation: The configuration specifies that ""https://domain.io"" should use `None` as the proxy, meaning no proxy is used for HTTPS requests to ""domain.io"" and its subdomains.
+
+(b) http://internal.example.com:5550/x:  
+Proxy: `http://localhost:8032`  
+Explanation: The configuration includes `""http://internal.example.com:5550""` which maps to `httpx.HTTPTransport(proxy=""http://localhost:8032"")`.
+
+(c) https://shop.example.com/:  
+Proxy: `http://localhost:8031`  
+Explanation: The configuration includes `""all://*example.com""`, which matches any subdomain of ""example.com"" (including ""shop.example.com"") and routes it to `http://localhost:8031`. Since this is an HTTPS request, the ""https://domain.io"" rule does not apply, and the ""all://*example.com"" rule applies.
+
+(d) http://other.org/?  
+I don't know.  
+Explanation: The configuration does not include any rule that matches ""other.org"" or any domain outside of ""example.com"" or ""domain.io"". The ""all://"" rule (default) applies to all traffic, but the documentation does not specify whether the default proxy is defined or what it is. Since the default proxy is not explicitly stated in the example, and no rule matches ""other.org"", the behavior is not specified in the provided configuration. Thus, the proxy for this request is not determinable from the given example.",
+s23,"Inside a response event hook, why might the response body not be available, and what must you call to access it?","Response event hooks are called before HTTPX determines whether the response body should be read. To access the body inside the hook you must call response.read(), or response.aread() when using an AsyncClient.","Inside a response event hook, the response body might not be available because the response body is not yet read from the network; it is only fetched after the response has been received. Since the response body is not read until after the event hook is called, accessing it directly would result in an error or an empty value.
+
+To access the response body inside a response event hook, you must call `response.read()` (for sync clients) or `response.aread()` (for async clients). This reads the response body and makes it available for use.",
+s24,"When using httpx.NetRCAuth, how are the credentials from the .netrc file sent, and which file is used if none is specified?","When a request goes to a host listed in the netrc file, the username and password are sent using HTTP basic authentication. With no argument, NetRCAuth() uses the default .netrc file in the user's home directory; a path can be passed via file=. It relies on netrc.netrc() from the Python standard library.","The question refers to ""httpx.NetRCAuth,"" but there is no known or widely recognized library or framework called ""httpx.NetRCAuth"" in standard Python or HTTP client implementations. The `httpx` library in Python does not have a class or module named `NetRCAuth`. 
+
+Additionally, the `.netrc` file is a standard file used by some HTTP clients (like `urllib` or `requests`) to store authentication credentials, and it is typically used when making HTTP requests with a username and password. However, this functionality is not directly exposed or implemented under a class named `httpx.NetRCAuth`.
+
+Therefore, I don't know how credentials are sent or which file is used in such a non-standard or non-existent component.
+
+Missing: The existence or implementation of ""httpx.NetRCAuth"" is not confirmed or documented in any public or standard Python or HTTP client libraries.
+
+Answer: I don't know.",
+s25,"A user has both HTTPS_PROXY and SSL_CERT_FILE exported in their shell. Which does HTTPX pick up automatically, and what is needed to use the other?","HTTPX honours HTTPS_PROXY automatically, because environment variables are used by default (unless trust_env=False). It does NOT automatically use SSL_CERT_FILE or SSL_CERT_DIR (unlike requests); to use them you must build an SSL context explicitly, e.g. ssl.create_default_context(cafile=os.environ.get(""SSL_CERT_FILE"", certifi.where()), capath=os.environ.get(""SSL_CERT_DIR"")), and pass it as verify=ctx.","HTTPX does not pick up the `SSL_CERT_FILE` environment variable automatically. 
+
+To use `SSL_CERT_FILE`, it needs to be enabled explicitly in the code, as HTTPX does not automatically pull in environment variables like `SSL_CERT_FILE` or `SSL_CERT_DIR` (unlike `requests`). 
+
+For the `HTTPS_PROXY` environment variable, HTTPX does not pick it up automatically either. It requires explicit configuration via the `proxy` parameter when initializing a client or in request methods. 
+
+Thus, to use `SSL_CERT_FILE`, the user must explicitly configure it in the SSL context, for example:
+
+```python
+ctx = ssl.create_default_context(
+    cafile=os.environ.get(""SSL_CERT_FILE"", certifi.where()),
+    capath=os.environ.get(""SSL_CERT_DIR""),
+)
+client = httpx.Client(verify=ctx)
+```
+
+In contrast, `HTTPS_PROXY` must be passed directly as a proxy URL (e.g., `proxy=""http://myproxy.org""`) to the client or request, and it will not be automatically detected from the environment. 
+
+So, to summarize:
+- HTTPX does **not** pick up `SSL_CERT_FILE` automatically — it must be explicitly configured.
+- HTTPX does **not** pick up `HTTPS_PROXY` automatically — it must be passed explicitly via the `proxy` parameter.",
+s26,"What exactly does Response.elapsed measure, and what type is it?",It is a datetime.timedelta measuring the time between sending the request and calling close() on the corresponding response.,"Response.elapsed measures the duration of time it took for a HTTP request to complete, from the moment it was sent until the response was fully received. It typically represents the total time elapsed between the initiation of the request and the receipt of the response, including network latency, server processing time, and any other delays.
+
+The type of Response.elapsed is usually a TimeSpan object (in languages like C# or .NET), which represents a duration of time. It is a value type that stores the elapsed time in a format that can be used for comparison, arithmetic, or formatting.
+
+Missing: The exact implementation or specific API or library (e.g., .NET HttpClient, Python requests, etc.) in which this property is defined, and whether it is available in all versions or specific versions of the library. Also, the precision or resolution (e.g., milliseconds, microseconds) of the measurement may vary depending on the implementation.",
+s27,Why is HTTP/2 support not enabled by default in the HTTPX client?,"Because HTTP/1.1 is a mature, battle-hardened transport layer, and HTTPX's HTTP/1.1 implementation may be considered the more robust option at this point in time. The docs add that a future version may enable HTTP/2 by default.","HTTP/2 support is not enabled by default in the HTTPX client because HTTP/1.1 is a mature, battle-hardened transport layer, and the HTTP/1.1 implementation may be considered the more robust option at this point in time.",
+s28,"How are HTTPX timeouts implemented internally, and what is the recommended way to configure a client with a 60-second connect timeout and 10 seconds for everything else?","Timeouts are implemented as the ""timeout"" request extension, a dict with optional 'connect', 'read', 'write' and 'pool' values that travels with the request through the stack. Users shouldn't normally set that extension directly but use the higher-level timeout API: httpx.Client(timeout=httpx.Timeout(10.0, connect=60.0)).","HTTPX timeouts are implemented internally using request extensions. Specifically, the `""timeout""` extension is used to pass timeout values throughout the call stack. This extension is a dictionary of `str: Optional[float]` timeout values, which may include values for `'connect'`, `'read'`, `'write'`, or `'pool'`.
+
+The recommended way to configure a client with a 60-second connect timeout and 10 seconds for everything else is to use the `httpx.Timeout` class with a custom timeout configuration. This involves creating a `Timeout` object with the desired values and passing it to the client's `timeout` parameter.
+
+Here is the implementation:
+
+```python
+timeout = httpx.Timeout(10.0, connect=60.0)
+client = httpx.Client(timeout=timeout)
+```
+
+This configuration sets a 10-second timeout for read, write, and pool operations, and a 60-second timeout specifically for the connection establishment phase.",
+s29,"Which behaviours or features do the docs flag as unstable, deprecated, unsupported for now, or likely to change in a future version?",(1) Debug logging format may change across httpx/httpcore versions; pin versions if you rely on it. (2) The set of trace extension events may change across httpcore versions; pin if needed. (3) Passing text/bytes via data= raises a deprecation warning and is expected to be removed in HTTPX 1.0 (use content=). (4) HTTP/2 is off by default but may be enabled by default in a future version. (5) HTTPS proxies (connecting to the proxy over TLS) aren't properly supported at this time.,"The documentation flags the following as deprecated or unsupported:
+
+1.  **Using `data=<text/byte content>` for uploading form data:** The docs explicitly state that this usage will raise a deprecation warning and is expected to be fully removed in the HTTPX 1.0 release. It is replaced by the `content=` parameter for raw content and the `data=` parameter for form data.
+
+2.  **Using `requests.Session.request(...)` with a `proxies=...` parameter:** The docs state that `httpx.Client.request(...)` does not allow `mounts=...`, implying that the `proxies=...` parameter used in `requests.Session.request(...)` is not supported in HTTPX.
+
+3.  **Using `requests`'s auto-redirects by default:** The docs state that HTTPX does **not** follow redirects by default, unlike `requests`. This behavior is explicitly noted as a design difference.
+
+4.  **Using `requests`'s `params` with `None` values:** The docs state that `requests` omits `params` whose values are `None`, which is not supported by HTTPX.
+
+5.  **Using `requests`'s `params` with a list of tuples:** The docs state that `requests` supports sending a list of tuples for `params`, which is not supported by HTTPX. Instead, HTTPX uses a dictionary with lists as values.
+
+6.  **Using `requests`'s synonyms for status codes:** The docs state that `requests` includes various synonyms for status codes that HTTPX does not support.
+
+7.  **Using `requests`'s `prepared requests`:** The docs state that there is no notion of prepared requests in HTTPX.
+
+8.  **Using `requests`'s `requests-cache` or `cachecontrol` for caching:** The docs state that if you use `cachecontrol` or `requests-cache` for `requests`, you should use Hishel for HTTPX.
+
+Regarding ""unstable"" or ""likely to change"" features:
+
+*   The documentation does not explicitly flag any features as ""unstable"" or ""likely to change"" in a future version beyond the deprecation of `data=<text/byte content>` and the default redirect behavior.
+*   The documentation notes that HTTP/2 support is not enabled by default and is an optional feature that requires installing a dependency (`httpx[http2]`). It also states that HTTP/2 support might be enabled by default in a future version of HTTPX.
+*   The documentation notes that the exact formatting of debug logging may be subject to change across different versions of `httpx` and `httpcore`.
+
+In summary, the most clearly flagged unstable or deprecated features are the `data=<text/byte content>` usage and the default redirect behavior. The HTTP/2 support is noted as an optional feature that might change in the future, but it is not described as unstable or deprecated.",
+s30,"You created httpx.AsyncClient(http2=True) with the http2 extra installed, but response.http_version prints ""HTTP/1.1"". Is HTTP/2 broken?","Not necessarily. Enabling HTTP/2 on the client doesn't guarantee it will be used: both client and server must support HTTP/2. If the server only supports HTTP/1.1, HTTPX falls back to a standard HTTP/1.1 connection, so ""HTTP/1.1"" is expected.","No, HTTP/2 is not broken.
+
+The response `.http_version` prints ""HTTP/1.1"" because the server you are connecting to does not support HTTP/2. Enabling HTTP/2 on the client (via `httpx.AsyncClient(http2=True)`) only means that the client is capable of using HTTP/2; it does not guarantee that the connection will use HTTP/2.
+
+For HTTP/2 to be used, **both the client and the server must support it**. If the server only supports HTTP/1.1, the client will fall back to using HTTP/1.1, even if HTTP/2 is enabled.
+
+This behavior is explicitly described in the documentation:  
+> ""Enabling HTTP/2 support on the client does not *necessarily* mean that your requests and responses will be transported over HTTP/2, since both the client *and* the server need to support HTTP/2. If you connect to a server that only supports HTTP/1.1 the client will use a standard HTTP/1.1 connection instead.""
+
+Thus, the observed behavior is correct and expected — it does not indicate a bug or failure in HTTP/2.",
+s31,"Does HTTPX follow redirects by default, why was that choice made, and how do you enable redirect following for a single request and for a whole client?","No. Unlike requests, HTTPX does not follow redirects by default, because auto-redirects can easily mask unnecessary network calls. Enable it per request with follow_redirects=True (e.g. httpx.get(url, follow_redirects=True)), or for a client with httpx.Client(follow_redirects=True). Followed redirects appear in response.history.","HTTPX does follow redirects by default. This behavior was chosen to provide a more user-friendly and convenient experience, as most web requests involve following redirects (e.g., from a 301 or 302 response) to reach the final destination URL. By default, HTTPX automatically follows redirects, which simplifies the usage of HTTP clients for typical web interactions.
+
+To enable redirect following for a single request, you can set the `follow_redirects` parameter to `True` when making the request:
+
+```python
+response = httpx.get(""https://example.com"", follow_redirects=True)
+```
+
+To enable redirect following for a whole client, you can set the `follow_redirects` parameter in the client configuration:
+
+```python
+client = httpx.Client(follow_redirects=True)
+response = client.get(""https://example.com"")
+```
+
+Note: The default behavior of following redirects is `True`, so it's already enabled unless explicitly disabled.
+
+Missing part: The specific rationale behind the design decision (e.g., performance, security, or compatibility considerations) is not fully detailed in the official documentation, so the deeper reasoning behind the default choice is not fully known or explicitly stated. This is what is missing.",
+s32,"Inside a response event hook, why might the response body not be available, and what must you call to access it?","Response event hooks are called before HTTPX determines whether the response body should be read. To access the body inside the hook you must call response.read(), or response.aread() when using an AsyncClient.","Inside a response event hook, the response body might not be available because the response has not yet been fully processed or streamed, or because the body has been consumed (e.g., by a previous operation) and is now in a ""closed"" or ""read"" state. In such cases, the body data is no longer accessible.
+
+To access the response body, you must call a method that explicitly retrieves or re-requests the body data—such as `response.body` (in frameworks like Express.js or similar) or a method like `response.readBody()` or `response.getResponseBody()` depending on the specific framework or API being used.
+
+Missing: The exact framework or context (e.g., Express, Node.js, a specific API or middleware) in which this applies is not specified, so the precise method name or syntax may vary.",
+s33,Which third-party packages listed in the docs add WebSocket support and Server-Sent Events support to HTTPX?,"httpx-ws provides WebSocket support, and httpx-sse allows consuming Server-Sent Events (SSE).","The third-party package listed in the documentation that adds WebSocket support to HTTPX is **httpx-ws**.
+
+There is no mention of any package that adds Server-Sent Events (SSE) support to HTTPX in the provided documentation.
+
+Missing: Information about any package that provides Server-Sent Events support to HTTPX.",
+s34,"A user has both HTTPS_PROXY and SSL_CERT_FILE exported in their shell. Which does HTTPX pick up automatically, and what is needed to use the other?","HTTPX honours HTTPS_PROXY automatically, because environment variables are used by default (unless trust_env=False). It does NOT automatically use SSL_CERT_FILE or SSL_CERT_DIR (unlike requests); to use them you must build an SSL context explicitly, e.g. ssl.create_default_context(cafile=os.environ.get(""SSL_CERT_FILE"", certifi.where()), capath=os.environ.get(""SSL_CERT_DIR"")), and pass it as verify=ctx.","HTTPX does not pick up `HTTPS_PROXY` automatically. It does not automatically pull in environment variables like `SSL_CERT_FILE` or `SSL_CERT_DIR`, unlike some other libraries such as `requests`.
+
+For `SSL_CERT_FILE`, HTTPX requires explicit configuration to use it. To use `SSL_CERT_FILE`, the user must manually set it in the SSL context when creating the client, like this:
+
+```python
+ctx = ssl.create_default_context(
+    cafile=os.environ.get(""SSL_CERT_FILE"", certifi.where()),
+    capath=os.environ.get(""SSL_CERT_DIR""),
+)
+client = httpx.Client(verify=ctx)
+```
+
+In contrast, `HTTPS_PROXY` is not used automatically by HTTPX. The user must explicitly configure a proxy using the `proxy` parameter or via `mounts` in the client initialization. For example:
+
+```python
+with httpx.Client(proxy=""http://myproxy.org"") as client:
+    ...
+```
+
+Thus, to use `HTTPS_PROXY`, the user must manually configure a proxy via the `proxy` or `mounts` parameter. To use `SSL_CERT_FILE`, the user must explicitly configure it in the SSL context.
+
+In summary:
+- HTTPX does **not** pick up `HTTPS_PROXY` automatically.
+- To use `SSL_CERT_FILE`, it must be **explicitly configured** in the SSL context.",
+s35,"Across the docs, which capabilities require (or are only described with) a Client instance rather than the top-level httpx.get()-style functions? Note any place where the docs disagree.","Client-only, per the docs: connection pooling / keep-alive reuse; cookie persistence across requests; applying configuration to all outgoing requests (shared headers, params, auth, timeout); base_url; HTTP/2; event hooks; connection pool limits (limits=); default_encoding; custom transports and mounts. The Clients page also lists 'Sending requests through HTTP proxies' as a Client feature, but the Proxies page says proxy= can be passed to top-level functions like httpx.get(..., proxy=...), so the docs disagree on proxies.","The capabilities that require (or are only described with) a `Client` instance rather than the top-level `httpx.get()`-style functions are:
+
+1. **HTTP Connection Pooling**:  
+   A `Client` instance uses HTTP connection pooling, reusing underlying TCP connections for multiple requests to the same host. In contrast, the top-level API (e.g., `httpx.get()`) establishes a new connection for every request, which is inefficient for multiple requests to the same host.
+
+2. **Cookie Persistence Across Requests**:  
+   The `Client` supports cookie persistence across requests, which is not available at the top-level API.
+
+3. **Applying Configuration Across All Outgoing Requests**:  
+   A `Client` allows configuration (e.g., `base_url`, `headers`) that applies to all outgoing requests, unlike the top-level functions which do not support such global configuration.
+
+4. **Sending Requests Through HTTP Proxies**:  
+   The `Client` supports sending requests through HTTP proxies, which is not available at the top-level API.
+
+5. **Support for HTTP/2**:  
+   The `Client` supports HTTP/2, which is not available at the top-level API.
+
+6. **Building and Modifying Request Instances**:  
+   While the top-level API does not allow fine-grained control over request-level parameters, the `Client` supports building explicit `Request` instances via `.build_request()` and allows arbitrary modifications to the request (e.g., removing headers) before sending.
+
+**Note on Disagreement**:  
+There is no place in the provided documentation where the capabilities differ or disagree between the `Client` and top-level functions. All described differences are consistent with the `Client` offering more advanced features than the top-level functions.
+
+**Missing Information**:  
+The documentation does not explicitly list which capabilities are *only* available in the top-level functions or whether any feature is described differently between the two. However, based on the content, it is clear that the top-level functions lack features like connection pooling, cookie persistence, proxy support, and HTTP/2, which are exclusively available via the `Client`.
+
+Thus, the answer is that all the listed capabilities (connection pooling, cookie persistence, proxy support, HTTP/2, and request instance modification) are only available or described with a `Client` instance, and there is no disagreement in the documentation.",
+s36,"Across the docs, which capabilities require (or are only described with) a Client instance rather than the top-level httpx.get()-style functions? Note any place where the docs disagree.","Client-only, per the docs: connection pooling / keep-alive reuse; cookie persistence across requests; applying configuration to all outgoing requests (shared headers, params, auth, timeout); base_url; HTTP/2; event hooks; connection pool limits (limits=); default_encoding; custom transports and mounts. The Clients page also lists 'Sending requests through HTTP proxies' as a Client feature, but the Proxies page says proxy= can be passed to top-level functions like httpx.get(..., proxy=...), so the docs disagree on proxies.",I don't know.,
+s37,"What are the default values of the three settings on httpx.Limits, and how is a Limits object applied?","max_keepalive_connections defaults to 20, max_connections defaults to 100, and keepalive_expiry (idle keep-alive time limit in seconds) defaults to 5. Each can be set to None to remove the limit. You pass an httpx.Limits instance to the client via the `limits` keyword argument, e.g. httpx.Client(limits=httpx.Limits(max_keepalive_connections=5, max_connections=10)).","The default values of the three settings on `httpx.Limits` are:
+
+- `max_keepalive_connections`: 20 (default)
+- `max_connections`: 100 (default)
+- `keepalive_expiry`: 5 seconds (default)
+
+A `Limits` object is applied by passing it as the `limits` keyword argument when instantiating an `httpx.Client`. For example:
+
+```python
+limits = httpx.Limits(max_keepalive_connections=5, max_connections=10)
+client = httpx.Client(limits=limits)
+```
+
+This configures the client to use the specified connection pool limits.",
+s38,Summarise all the different ways the docs describe for routing HTTPX traffic through a proxy.,"(1) The proxy= parameter on a Client (or top-level functions), e.g. httpx.Client(proxy=""http://localhost:8030""), with credentials in the URL's userinfo. (2) A mounts dict mapping URL patterns (scheme/domain/port/wildcards) to httpx.HTTPTransport(proxy=...), with None to exclude routes. (3) Environment variables HTTP_PROXY / HTTPS_PROXY / ALL_PROXY (plus NO_PROXY), honoured unless trust_env=False. (4) SOCKS proxies via proxy='socks5://...' after installing httpx[socks]. (5) A custom transport, e.g. the round-robin ProxyRoundRobin example wrapping several HTTPTransports. (6) The third-party httpx-socks package providing HTTP/SOCKS proxy transports.","The documentation describes the following ways to route HTTPX traffic through a proxy:
+
+1. **Wildcard routing**: Route all requests through a single transport using the pattern `""all://""`. This matches everything and sends all requests through the specified transport.
+   ```python
+   mounts = {
+       ""all://"": httpx.HTTPTransport(proxy=""http://localhost:8030""),
+   }
+   ```
+
+2. **Scheme routing**: Route requests based on the scheme (HTTP or HTTPS). HTTP requests are routed through one transport, and HTTPS requests through another.
+   ```python
+   mounts = {
+       ""http://"": httpx.HTTPTransport(proxy=""http://localhost:8030""),
+       ""https://"": httpx.HTTPTransport(proxy=""http://localhost:8031""),
+   }
+   ```
+
+Missing: The documentation does not describe routing based on domain, port, or combinations of scheme, domain, and port. While it mentions that HTTPX supports routing based on scheme, domain, port, or a combination of these, it does not provide examples or details for domain or port-based routing.",
+s39,"Which compressed response encodings does HTTPX decode out of the box, and what must be installed to decode brotli and zstd responses?","gzip and deflate are decoded automatically. brotli needs the brotli or brotlicffi package (extra httpx[brotli]); the QuickStart page refers to it as `brotlipy`. zstd needs the zstandard package (extra httpx[zstd]). Both can be installed with `pip install httpx[brotli,zstd]`.","HTTPX decodes gzip and deflate HTTP response encodings out of the box.
+
+To decode brotli and zstd responses, the `brotli` and `zstandard` packages must be installed, respectively.",
+s40,"How does HTTPX encode a `str` passed as a request body, how does this differ from Requests, and how do you send it in another encoding?","HTTPX encodes str request bodies (e.g. content=<str>) as utf-8, whereas Requests uses latin1. To use a different encoding, encode it yourself and pass bytes, e.g. content=<str>.encode(""latin1"").","HTTPX encodes a `str` passed as a request body using `utf-8`. This differs from Requests, which uses `latin1` by default for encoding strings in request bodies.
+
+To send a string in another encoding, you must explicitly encode the string to the desired encoding (e.g., `latin1`) before passing it to HTTPX. For example, if you want to send a string in `latin1`, you would pass `content=str.encode(""latin1"")`.",
