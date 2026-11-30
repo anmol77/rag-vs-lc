@@ -179,3 +179,25 @@ Running notes on decisions, results and open questions. Newest entries go at the
 5. **Long context runs away on global questions.** q37 long_context drifted into a list until the 1,024-token limit (`done_reason=length`). Keep the cap; track cut-offs per strategy in the full run.
 
 **Status:** Step 7 is done as a pipeline. Findings 1 and 3 should be decided before the overnight full run, because they change prompts or questions.
+
+---
+
+## 2026-11-30: Step 8, protocol locked for full_v1
+
+**Fixes before locking**
+1. **The cut-off row was q37 long_context.** It stopped at `num_predict`=1024, but the cause was a greedy-decoding loop: 24 numbered items, with items 15–24 repeating one template and containing duplicates. `num_predict` is now **2048 for all strategies**; the largest prompt plus 2048 is 29,945 tokens, under 32,768. Cut-offs remain a tracked outcome.
+2. **Retrieval:** v2 (section merging) is confirmed for the full run.
+3. **Independent token count.** Each prompt is counted with the `Qwen/Qwen3-4B-Instruct-2507` tokenizer, chat template included. It matched Ollama's `prompt_eval_count` exactly on all 20 smoke rows.
+   - Rows now carry `prompt_tokens_counted`, `token_count_match`, `prompt_eval_tok_per_s` and `cache_hit` (true above 1000 tok/s).
+4. **Warm-ups.**
+   - The embedding model gets 3 warm-up queries. All retrievals are then done up front (timed, 14 ms median), and the embedding model is unloaded to free RAM.
+   - One untimed LLM warm-up call happens before the first timed call.
+   - The model is still unloaded before every call, which is essential now that runs are grouped by strategy.
+
+**Decisions**
+- **Prompt:** the partial-answer sentence was added to both instructions. This targets the all-or-nothing "I don't know" seen in the smoke test.
+- **q28:** reworded so it no longer lists the routing table. The result is question set `pilot_v1.1` (only q28 changed). It validates, all evidence quotes still match, and the retrieval numbers are unchanged (q28 R@5 = 0.80 either way). `retrieval_v2.json` now points at v1.1.
+- **Scoring:** a `qwen3:8b` judge (correct / partial / incorrect / idk) plus a blind human audit of 40 answers.
+- **Strategy order:** closed_book → rag_k1/3/5/10 → long_context, so the fast strategies finish first if the overnight run is interrupted. All calls start cold, so the order doesn't affect the results.
+
+**Protocol:** `docs/protocol.md`, committed before the run. **Expected duration:** about 6–10 h, roughly 1.5 h for the non-LC strategies and 4.5–9 h for 40 long-context calls.

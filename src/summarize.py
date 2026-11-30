@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 from collections import defaultdict
 from pathlib import Path
 from statistics import mean
@@ -120,17 +121,29 @@ def section_run(run: str) -> None:
     by_strategy: dict[str, list[dict]] = defaultdict(list)
     for r in latest.values():
         by_strategy[r["strategy"]].append(r)
-    order = sorted(by_strategy, key=lambda s: (STRATEGY_ORDER.index(s) if s in STRATEGY_ORDER else 9, s))
+    def strategy_key(s: str):
+        if s in STRATEGY_ORDER:
+            return (STRATEGY_ORDER.index(s), 0, s)
+        m = re.match(r"rag_k(\d+)$", s)
+        return (len(STRATEGY_ORDER), int(m.group(1)) if m else 0, s)
+
+    order = sorted(by_strategy, key=strategy_key)
 
     out = []
     for s in order:
         rs = by_strategy[s]
         ok = [r for r in rs if not r.get("error")]
         flags = []
-        for key, label in (("truncation_risk", "trunc"), ("possible_cache_hit", "cache"), ("thinking_leaked", "think")):
+        for key, label in (("truncation_risk", "trunc"), ("thinking_leaked", "think")):
             n = sum(1 for r in ok if r.get(key))
             if n:
                 flags.append(f"{label}:{n}")
+        n_cache = sum(1 for r in ok if r.get("cache_hit") or r.get("possible_cache_hit"))  # old rows: possible_cache_hit
+        if n_cache:
+            flags.append(f"cache:{n_cache}")
+        n_mismatch = sum(1 for r in ok if r.get("token_count_match") is False)
+        if n_mismatch:
+            flags.append(f"tok-mismatch:{n_mismatch}")
         n_len = sum(1 for r in ok if r.get("done_reason") == "length")
         if n_len:
             flags.append(f"cut-off:{n_len}")

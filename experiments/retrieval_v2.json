@@ -24,7 +24,7 @@
     "processed_docs": "data/processed/docs",
     "chunks": "data/processed/chunks_retrieval_v2.jsonl",
     "embeddings_cache": "data/processed/embeddings_retrieval_v2.npz",
-    "questions": "data/questions/pilot_v1.jsonl",
+    "questions": "data/questions/pilot_v1.1.jsonl",
     "results": "results/retrieval_eval_v2.jsonl"
   }
 }

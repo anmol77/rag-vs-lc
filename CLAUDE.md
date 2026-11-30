@@ -25,15 +25,16 @@ Compares retrieval-augmented generation (RAG) with long-context (LC) prompting o
 - **Retrieval pipeline:** `src/chunk.py` writes `data/processed/chunks.jsonl`, then `src/retriever.py` provides `retrieve(question, k)`, then `src/eval_retrieval.py` writes `results/retrieval_eval.jsonl`.
   - All retrieval settings (chunk size, overlap, section merging, embedding model, k values) live in `experiments/retrieval_v*.json`. For a new experiment, copy a config to a new version rather than changing code.
   - **Default:** `retrieval_v2`, which merges short sections and gives 109 chunks. `retrieval_v1`, with 177 chunks, is kept as a baseline. Each config writes to its own chunk, cache and result paths.
+  - Embeddings come from `BAAI/bge-small-en-v1.5`, run locally through sentence-transformers. The vectors are cached in `data/processed/*.npz` (git-ignored).
 - **Answer pipeline:** `src/run_experiment.py <run>` reads `experiments/<run>.json` and appends rows to `results/<run>.jsonl`.
   - Strategies: closed_book, long_context, rag_kN.
   - Resumable: finished rows are skipped and errored rows are retried.
   - `src/summarize.py --run <run>` prints the combined summary.
-  - `experiments/smoke.json` runs 5 questions.
+  - `experiments/smoke.json` runs 5 questions. `experiments/full_v1.json` is the locked full run.
+- **`docs/protocol.md`** is the locked protocol for full_v1. Don't change its inputs. Create a new run name instead.
 - **`docs/research_log.md`:** the running log of decisions and results. Add a dated entry after each step.
-  - Embeddings come from `BAAI/bge-small-en-v1.5`, run locally through sentence-transformers. The vectors are cached in `data/processed/*.npz` (git-ignored).
 - `src/corpus_stats.py` gives word and token counts per file. Its `EXCLUDED` set defines which files are in the corpus.
-- `data/questions/pilot_v1.jsonl` holds 40 questions. Evidence entries are `{file, quote}` objects. Check the file with `src/validate_questions.py`.
+- `data/questions/pilot_v1.1.jsonl` holds 40 questions and is the current set (`pilot_v1` differs only in q28). Evidence entries are `{file, quote}` objects. Check the file with `src/validate_questions.py`.
 - `src/lc_feasibility.py` runs the long-context smoke test and appends results to `results/feasibility.jsonl`.
 
 ## Environment

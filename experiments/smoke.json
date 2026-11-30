@@ -11,12 +11,24 @@
   },
   "keep_alive": "10m",
   "cold_start": true,
-  "strategies": ["closed_book", "long_context", "rag_k3", "rag_k5"],
+  "strategies": [
+    "closed_book",
+    "long_context",
+    "rag_k3",
+    "rag_k5"
+  ],
   "retrieval_config": "experiments/retrieval_v2.json",
   "questions": "data/questions/pilot_v1.jsonl",
-  "question_ids": ["q01", "q13", "q18", "q28", "q37"],
+  "question_ids": [
+    "q01",
+    "q13",
+    "q18",
+    "q28",
+    "q37"
+  ],
   "prompt": {
     "doc_instruction": "Answer using only the documentation above. If it isn't there, say 'I don't know'.",
     "closed_book_instruction": "Answer the question below. If you don't know, say 'I don't know'."
-  }
+  },
+  "tokenizer": "Qwen/Qwen3-4B-Instruct-2507"
 }

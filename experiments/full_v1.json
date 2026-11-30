@@ -1,0 +1,24 @@
+{
+  "name": "full_v1",
+  "description": "Full run: 40 questions (pilot_v1.1) x 6 strategies on qwen3:4b-instruct-2507, strategy-grouped, cold start. Protocol: docs/protocol.md.",
+  "model": "qwen3:4b-instruct-2507-q4_K_M",
+  "tokenizer": "Qwen/Qwen3-4B-Instruct-2507",
+  "think": false,
+  "options": {
+    "num_ctx": 32768,
+    "temperature": 0,
+    "seed": 42,
+    "num_predict": 2048
+  },
+  "keep_alive": "10m",
+  "cold_start": true,
+  "loop_order": "strategy",
+  "strategies": ["closed_book", "rag_k1", "rag_k3", "rag_k5", "rag_k10", "long_context"],
+  "retrieval_config": "experiments/retrieval_v2.json",
+  "questions": "data/questions/pilot_v1.1.jsonl",
+  "question_ids": null,
+  "prompt": {
+    "doc_instruction": "Answer using only the documentation above. If it isn't there, say 'I don't know'. If only part of the answer is there, give that part and say what is missing.",
+    "closed_book_instruction": "Answer the question below. If you don't know, say 'I don't know'. If you only know part of the answer, give that part and say what is missing."
+  }
+}
