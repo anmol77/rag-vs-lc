@@ -12,7 +12,7 @@
 | Local path | `data/raw/httpx/docs/` |
 | Retrieved | 2026-11-23 via `git clone --depth 1 --branch 0.28.1` |
 
-The BSD 3-Clause license allows redistribution and modification as long as the copyright notice is kept. Keep a copy of `LICENSE.md` with any derived data, such as chunks or indexes, that is shared outside this project.
+The BSD 3-Clause license allows redistribution and modification as long as the copyright notice is kept. The repo redistributes the cleaned docs (`data/processed/docs/`) and quotes from them, so a copy of the HTTPX license is kept in `data/HTTPX-LICENSE.md`.
 
 ## Files included (21 Markdown files)
 
