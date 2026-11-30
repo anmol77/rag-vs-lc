@@ -143,3 +143,39 @@ Running notes on decisions, results and open questions. Newest entries go at the
 - **Full run:** all 40 questions × 4 strategies. Estimated at about 7 hours, so overnight; it can resume if interrupted.
 - **Answer scoring:** for example, an LLM judge plus a check against the reference answers.
 - **Watch:** answers cut off at `num_predict` on global questions with long context.
+
+### Step 7 checklist and answer review (2026-11-30)
+
+**Checklist**
+- **Rows:** 20 (5 questions × 4 strategies), 0 errors.
+- **Input tokens:**
+  - long_context: 27,818–27,908, the full corpus with no truncation.
+  - closed_book: 47–137.
+  - rag_k3: 429–1,159 (avg 884) and rag_k5: 975–1,639 (avg 1,461), about 30% below the expected ~1.2K/2K. The expectation assumed 400-token chunks, but v2 chunks average 258 tokens (median 292). The sum of each prompt's chunk tokens matches the counts. Not a bug.
+
+**All 20 answers read by hand**
+
+| Question | closed_book | long_context | rag_k3 | rag_k5 |
+|---|---|---|---|---|
+| q01 | ❌ invents defaults | ✅ | ✅ | ✅ |
+| q13 | partly right (httpx logger only) | ✅ | ✅ | ✅ |
+| q18 | ~✅ main claims, vague on how | ⚠️ wrongly says the docs don't confirm HTTPS_PROXY is auto | "I don't know" (no evidence retrieved) | ❌ "I don't know" despite getting the SSL chunk |
+| q28 | ✅ (question gives the answer away) | ✅ | ✅ | ✅ with a mid-answer "Wait — correction" |
+| q37 | "I don't know" | ⚠️ 1 of 5 facts, then 23 unrelated items, cut off | ❌ "I don't know" despite getting the logging chunk | ⚠️ finds the logging fact, then dismisses it |
+
+- **Do RAG answers use the chunks?** Yes. When they answer, they quote chunk text almost word for word (the q01 defaults, the q28 rules). The q01 rag_k3 answer's "or AsyncClient" comes from another retrieved chunk (`http2.md#001`).
+
+**Findings to act on before the full run**
+1. **RAG refuses all or nothing.** In 2 of 10 RAG answers the model had part of the evidence and still answered only "I don't know":
+   - q18 rag_k5 had `advanced/ssl.md#002` with the SSL_CERT_FILE answer.
+   - q37 rag_k3 had `logging.md#004` with the logging-format fact.
+
+   The instruction "If it isn't there, say 'I don't know'" seems to push the model to all-or-nothing on multi-part questions. Options: keep the prompt and record this as a RAG behaviour, or add "If only part of the answer is there, give that part and say what is missing". The second would apply to every strategy, keeping one shared template.
+2. **Closed-book knows some answers.** On q18 the model knew, without docs, that HTTPS_PROXY is honoured and SSL_CERT_FILE isn't: HTTPX is likely in its training data.
+   - Closed-book results: 2 right, 1 partly right, 1 wrong, 1 "I don't know".
+   - The full run's closed_book scores are the baseline for this. A question counts as testing the docs only where closed_book fails.
+3. **q28 gives its own answer away.** The question lists the whole mounts table, so it can be solved by reasoning alone. Closed-book got it fully right. Reword it to refer only to "the docs' Complex configuration example" without listing the mappings, or mark it as answerable without docs.
+4. **Answers that correct themselves.** q28 rag_k5 first says "No proxy is used" for (d), then corrects itself. Scoring needs to judge the final answer, or penalise contradictions consistently.
+5. **Long context runs away on global questions.** q37 long_context drifted into a list until the 1,024-token limit (`done_reason=length`). Keep the cap; track cut-offs per strategy in the full run.
+
+**Status:** Step 7 is done as a pipeline. Findings 1 and 3 should be decided before the overnight full run, because they change prompts or questions.
