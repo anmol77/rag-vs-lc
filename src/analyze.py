@@ -49,16 +49,26 @@ def avg(xs):
     return mean(xs) if xs else None
 
 
+GRADERS = (("my_label", "human (you)"),
+           ("claude_label", "AI second grader (Claude, blind; NOT a human audit)"))
+
+
 def agreement(judged: dict) -> None:
-    print("\n1. Your labels vs the judge (results/manual_review.csv)")
+    print("\n1. Audit labels vs the judge (results/manual_review.csv)")
     review, key = ROOT / "results" / "manual_review.csv", ROOT / "results" / "manual_review_key.csv"
     if not review.is_file() or not key.is_file():
         print("  (no manual review yet: run src/manual_sample.py, then fill my_label)")
         return
+    for column, who in GRADERS:
+        print(f"\n  [{column}] {who}")
+        agreement_for(judged, review, key, column)
+
+
+def agreement_for(judged: dict, review, key, column: str) -> None:
     keys = {r["sample_id"]: r for r in csv.DictReader(key.open(encoding="utf-8"))}
     pairs, bad = [], []
     for r in csv.DictReader(review.open(encoding="utf-8")):
-        mine = r["my_label"].strip().lower()
+        mine = (r.get(column) or "").strip().lower()
         if not mine:
             continue
         mine = SHORT.get(mine, mine)
@@ -72,7 +82,7 @@ def agreement(judged: dict) -> None:
     if bad:
         print(f"  ignored unknown labels: {', '.join(bad)}")
     if not pairs:
-        print("  (my_label is empty, or the sampled rows aren't judged yet)")
+        print(f"  ({column} is empty, or the sampled rows aren't judged yet)")
         return
     n = len(pairs)
     po = sum(a == b for a, b in pairs) / n
@@ -84,8 +94,8 @@ def agreement(judged: dict) -> None:
     verdict = "OK (>= 75%)" if po >= 0.75 else "BELOW 75%: judge unreliable per protocol"
     print(f"  graded: {n}   exact agreement: {po:.0%}  [{verdict}]   Cohen's kappa: {kappa:.2f}   "
           f"same score: {po_score:.0%}")
-    print("  confusion (rows = you, columns = judge):")
-    table(["you \\ judge", *LABELS], [[a, *[sum(1 for x, y in pairs if x == a and y == b) for b in LABELS]]
+    print("  confusion (rows = audit label, columns = judge):")
+    table(["audit \\ judge", *LABELS], [[a, *[sum(1 for x, y in pairs if x == a and y == b) for b in LABELS]]
                                        for a in LABELS])
 
 

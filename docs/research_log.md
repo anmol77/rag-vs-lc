@@ -245,3 +245,33 @@ Accuracy by type (factual / multi_doc / reasoning / global):
 - **Small samples:** global n=7, so one question moves that type by 14 points.
 
 **Next:** hand-grade `results/manual_review.csv`, then re-run `src/analyze.py full_v1` to check agreement against the protocol's 75% threshold.
+
+---
+
+## 2026-12-01: Step 9 audit, AI second grader (protocol deviation)
+
+**Deviation.** The protocol calls for a *human* audit of 40 judge labels. The user didn't have time to grade, so Claude (the AI assistant on this project) graded the 40 sampled answers instead.
+- **Blind grading:** Claude saw only the question, reference and answer. It did not open `manual_review_key.csv` or the judge's labels until all 40 grades were written.
+- **Where the grades are:** the `claude_label` and `claude_reason` columns of `results/manual_review.csv`. `my_label` stays empty for a future human audit.
+- **Not independent:** the same assistant wrote the questions and reference answers. This is an AI-vs-AI check, **not** the protocol's human audit, and it must be reported that way.
+
+**Agreement with the qwen3:8b judge (n = 40)**
+- **Exact agreement 75%:** exactly at the protocol's ≥ 75% bar. Cohen's kappa = 0.60.
+- **Confusion matrix** (rows = Claude, columns = judge; correct / partial / incorrect / abstained):
+  - correct: 20 / 1 / 0 / 0
+  - partial: 1 / 2 / 0 / 0
+  - incorrect: 2 / 6 / 6 / 0
+  - abstained: 0 / 0 / 0 / 2
+- **The judge is lenient.** In 8 of the 10 disagreements it graded higher than Claude:
+  - incorrect → partial (6): s13, s14, s18, s29, s32, s38. Example: s32 is a closed_book answer about Express.js.
+  - incorrect → correct (2): s05 (long_context, leaves `RequestError` out of the hierarchy) and s25 (rag_k10, claims `HTTPS_PROXY` is not picked up).
+  - Claude graded higher on only two: s22 (rag_k1, partial vs correct) and s39 (long_context, correct vs partial).
+- **Average score on the sample:** judge 0.69, Claude 0.56. The judge's accuracy figures are probably inflated by about 10–15 points, mostly through partial credit.
+
+**Robustness check.** Counting fully correct answers only, the order stays the same:
+- closed_book 0.13, rag_k1 0.43, rag_k3 0.63, rag_k5 0.73, rag_k10 0.75, long_context 0.75.
+- The main conclusions don't change: rag_k10 ties long context at about 9× fewer tokens, and global questions favour long context. Absolute levels and closed_book's partial credit should be read with caution.
+
+**Code:** `src/analyze.py` now reports each audit column separately, labelling `claude_label` as "AI second grader (NOT a human audit)".
+
+**Still open:** a human grading at least the 10 disagreements (s05, s13, s14, s18, s22, s25, s29, s32, s38, s39) would turn this into a real human check.
